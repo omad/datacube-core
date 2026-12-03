@@ -711,6 +711,10 @@ class MetadataType:
         return self.name == other.name
 
     @override
+    def __hash__(self) -> int:
+        return hash(self.name)
+
+    @override
     def __str__(self) -> str:
         return f"MetadataType(name={self.name!r}, id_={self.id!r})"
 
