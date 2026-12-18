@@ -43,7 +43,7 @@ from cubedash.summary._summarise import DEFAULT_TIMEZONE, Summariser
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterable, Sequence
+    from collections.abc import Generator, Iterable, Mapping, Sequence
     from datetime import tzinfo
     from uuid import UUID
 
@@ -52,7 +52,7 @@ if TYPE_CHECKING:
     from geoalchemy2 import WKBElement
     from odc.geo import BoundingBox, MaybeCRS
     from shapely.geometry.base import BaseGeometry
-    from sqlalchemy import RowMapping
+    from sqlalchemy import Row, RowMapping
     from sqlalchemy.sql import Select
 
     from cubedash.index import ExplorerIndex
@@ -949,6 +949,42 @@ class SummaryStore:
         [item] = items
         return item
 
+    @staticmethod
+    def _item_columns(exprs: Mapping[str, Any]) -> list[Any]:
+        """
+        The columns to select to build a DatasetItem. (See _row_to_item())
+
+        These are all columns of Explorer's spatial table, so `exprs` can be either
+        the full set of field expressions, or just those for the spatial table.
+        """
+        return [
+            exprs["geometry"].label("geometry"),
+            exprs["bbox"].label("bbox"),
+            # TODO: dataset label?
+            exprs["region_code"].label("region_code"),
+            exprs["creation_time"],
+            exprs["datetime"],
+            exprs["id"].label("id"),
+            exprs["collection"].label("product_name"),
+        ]
+
+    def _row_to_item(self, r: Row, odc_dataset: Dataset | None) -> DatasetItem:
+        """Build a DatasetItem from a row of the columns of _item_columns()"""
+        return DatasetItem(
+            dataset_id=r.id,
+            bbox=_box2d_to_bbox(r.bbox) if r.bbox else None,
+            product_name=r.product_name,
+            geometry=(
+                _get_shape(r.geometry, self.e_index.get_srid_name(r.geometry.srid))
+                if r.geometry is not None
+                else None
+            ),
+            region_code=r.region_code,
+            creation_time=r.creation_time,
+            center_time=r.center_time,
+            odc_dataset=odc_dataset,
+        )
+
     def get_collection(self, name: str) -> CollectionItem | None:
         collections = list(self.search_collections(name=name))
         if not collections:
@@ -1180,16 +1216,7 @@ class SummaryStore:
         """
         field_exprs = self._get_field_exprs(product_names)
 
-        columns = [
-            field_exprs["geometry"].label("geometry"),
-            field_exprs["bbox"].label("bbox"),
-            # TODO: dataset label?
-            field_exprs["region_code"].label("region_code"),
-            field_exprs["creation_time"],
-            field_exprs["datetime"],
-            field_exprs["id"].label("id"),
-            field_exprs["collection"].label("product_name"),
-        ]
+        columns = self._item_columns(field_exprs)
 
         query = self.e_index.spatial_select_query(columns, full=full_dataset)
 
@@ -1241,20 +1268,7 @@ class SummaryStore:
                 }
 
         for r in rows:
-            yield DatasetItem(
-                dataset_id=r.id,
-                bbox=_box2d_to_bbox(r.bbox) if r.bbox else None,
-                product_name=r.product_name,
-                geometry=(
-                    _get_shape(r.geometry, self.e_index.get_srid_name(r.geometry.srid))
-                    if r.geometry is not None
-                    else None
-                ),
-                region_code=r.region_code,
-                creation_time=r.creation_time,
-                center_time=r.center_time,
-                odc_dataset=odc_datasets.get(r.id) if full_dataset else None,
-            )
+            yield self._row_to_item(r, odc_datasets.get(r.id) if full_dataset else None)
 
     def search_collections(
         self,
