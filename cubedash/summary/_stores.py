@@ -1228,7 +1228,19 @@ class SummaryStore:
             offset
         )
 
-        for r in self.e_index.run_query(query):
+        rows = self.e_index.run_query(query)
+        # Fetch all the full datasets in one query, rather than one query per row.
+        # (Each query on the dataset table can be slow to plan when there are many
+        # products, as every product adds indexes to it.)
+        odc_datasets: dict[UUID, Dataset] = {}
+        if full_dataset:
+            rows = list(rows)
+            if rows:
+                odc_datasets = {
+                    ds.id: ds for ds in self.index.datasets.bulk_get(r.id for r in rows)
+                }
+
+        for r in rows:
             yield DatasetItem(
                 dataset_id=r.id,
                 bbox=_box2d_to_bbox(r.bbox) if r.bbox else None,
@@ -1241,7 +1253,7 @@ class SummaryStore:
                 region_code=r.region_code,
                 creation_time=r.creation_time,
                 center_time=r.center_time,
-                odc_dataset=(self.index.datasets.get(r.id) if full_dataset else None),
+                odc_dataset=odc_datasets.get(r.id) if full_dataset else None,
             )
 
     def search_collections(
