@@ -245,6 +245,8 @@ class SummaryStore:
         self.e_index = e_index
         self.index = e_index.index
         self.log = log
+        # Per metadata type sqlalchemy field expressions. See _metadata_type_field_exprs()
+        self._md_field_exprs: dict[str, tuple[MetadataType, dict[str, Any]]] = {}
         self._update_listeners: list[ChangeListener] = []
 
         self._summariser = summariser
@@ -993,6 +995,30 @@ class SummaryStore:
 
         return query
 
+    def _metadata_type_field_exprs(self, md: MetadataType) -> dict[str, Any]:
+        """
+        The sqlalchemy expressions for each searchable field of a metadata type.
+
+        Building these is slow (thousands of sqlalchemy objects per metadata type), and
+        they're identical for every request, so they are remembered per metadata type.
+        The entry is tied to the MetadataType *object*: when the (ttl-cached) product
+        list is reloaded, the new objects cause the expressions to be rebuilt.
+        """
+        cached = self._md_field_exprs.get(md.name)
+        if cached is not None and cached[0] is md:
+            return cached[1]
+
+        exprs: dict[str, Any] = {}
+        # aren't these tied to the ODC_DATASET schema?
+        # could we handle 'added' in here?
+        for value in self.e_index.get_mutable_dataset_search_fields(md).values():
+            expr = value.alchemy_expression  # type: ignore[attr-defined]
+            if hasattr(value, "offset"):
+                exprs[value.offset[-1]] = expr
+            exprs[value.name] = expr
+        self._md_field_exprs[md.name] = (md, exprs)
+        return exprs
+
     def _get_field_exprs(self, product_names: list[str] | None) -> dict[str, Any]:
         """
         Map properties to their sqlalchemy expressions.
@@ -1001,21 +1027,19 @@ class SummaryStore:
         or their searchable field name as defined by the metadata type (ex: creation_time).
         """
         products = (
-            {self.get_product(name) for name in product_names}
+            [self.get_product(name) for name in product_names]
             if product_names
-            else set(self.all_products())
+            else self.all_products()
         )
-        field_exprs = {}
+        field_exprs: dict[str, Any] = {}
+        # Many products share a metadata type: only merge each distinct one once.
+        seen_metadata_types: set[str] = set()
         for product in products:
-            # aren't these tied to the ODC_DATASET schema?
-            # could we handle 'added' in here?
-            for value in self.e_index.get_mutable_dataset_search_fields(
-                product.metadata_type
-            ).values():
-                expr = value.alchemy_expression  # type: ignore[attr-defined]
-                if hasattr(value, "offset"):
-                    field_exprs[value.offset[-1]] = expr
-                field_exprs[value.name] = expr
+            md = product.metadata_type
+            if md.name in seen_metadata_types:
+                continue
+            seen_metadata_types.add(md.name)
+            field_exprs.update(self._metadata_type_field_exprs(md))
 
         # add stac property names as well
         for k, v in EO3_TO_STAC_RENAMES.items():
