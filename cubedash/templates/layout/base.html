@@ -56,6 +56,9 @@
                     </ul>
                 </li>
                 {%- endif -%}
+                {# Lists every product: expensive, and almost never changes. #}
+                {% cache 120, 'base-product-menus', request.script_root,
+                         hidden_product_list | fragment_digest %}
                 <li class="top-menu ex-menu" id="products-menu">
                     <span class="ex-menu-title">Products</span>
                     <ul>
@@ -82,6 +85,7 @@
                         {% endfor %}
                     </ul>
                 </li>
+                {% endcache %}
                 <li class="top-menu ex-menu">
                     <span class="ex-menu-title">Explore</span>
                     <ul class="left">

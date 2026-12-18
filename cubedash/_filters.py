@@ -5,6 +5,7 @@ Common global filters for templates.
 from __future__ import annotations
 
 import calendar
+import hashlib
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
@@ -244,6 +245,23 @@ def _product_license(product: Product):
     return Markup(
         "<a href='https://spdx.org/licenses/{}.html' class='spdx-license badge'>{}</a>"
     ).format(license_, license_)
+
+
+@bp.app_template_filter("fragment_digest")
+def _fragment_digest(value) -> str:
+    """
+    A short, stable string for a value, for use in template fragment cache keys.
+    """
+    return hashlib.md5(
+        repr(
+            sorted(value.items())
+            if isinstance(value, dict)
+            else sorted(value)
+            if isinstance(value, (list, set, tuple, frozenset))
+            else value
+        ).encode(),
+        usedforsecurity=False,
+    ).hexdigest()[:16]
 
 
 @bp.app_template_filter("searchable_fields")

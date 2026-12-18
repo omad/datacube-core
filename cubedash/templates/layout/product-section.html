@@ -49,6 +49,15 @@
                 {% endif %}
             </h2>
             <div class="option-menu">
+                {#
+                  The list of every product is expensive to render (a url_for() per product)
+                  and almost never changes, so the html is cached. Everything that changes
+                  the output is part of the key. (Products/summary counts: see the timeout.)
+                #}
+                {% cache 120, 'product-menu', request.url_rule.endpoint, request.script_root, product.name,
+                         additional_page_args | fragment_digest,
+                         same_region_products | fragment_digest,
+                         hidden_product_list | fragment_digest %}
                 {% for row in grouped_products | batch(3) %}
                     <ul>
                         {% for group_name, product_summaries in row %}
@@ -72,6 +81,7 @@
                         {% endfor %}
                     </ul>
                 {% endfor %}
+                {% endcache %}
             <div class="footer"> </div>
             </div>
         </div>
