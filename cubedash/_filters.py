@@ -247,6 +247,11 @@ def _product_license(product: Product):
     ).format(license_, license_)
 
 
+# Keyed by product name. Each entry remembers the Product *object* it was built from,
+# so it's recomputed when the (ttl-cached) product list is reloaded.
+_SEARCHABLE_FIELDS: dict[str, tuple[Product, tuple[tuple[str, Field], ...]]] = {}
+
+
 @bp.app_template_filter("fragment_digest")
 def _fragment_digest(value) -> str:
     """
@@ -267,16 +272,25 @@ def _fragment_digest(value) -> str:
 @bp.app_template_filter("searchable_fields")
 def _searchable_fields(product: Product) -> Iterable[tuple]:
     """Searchable field names for a product"""
+    # This is used for every product on (almost) every page, and extracting
+    # the product's fields is slow, so it's remembered.
+    cached = _SEARCHABLE_FIELDS.get(product.name)
+    if cached is not None and cached[0] is product:
+        return cached[1]
 
     # No point searching fields that are fixed for this product
     # (eg: platform is always Landsat 7 on ls7_level1_scene)
     skippable_product_keys = {k for k, v in product.fields.items() if v is not None}
 
-    return sorted(
-        (key, field)
-        for key, field in product.metadata_type.dataset_fields.items()
-        if key != "product" and key not in skippable_product_keys and field.indexed  # type: ignore[attr-defined]
+    result = tuple(
+        sorted(
+            (key, field)
+            for key, field in product.metadata_type.dataset_fields.items()
+            if key != "product" and key not in skippable_product_keys and field.indexed  # type: ignore[attr-defined]
+        )
     )
+    _SEARCHABLE_FIELDS[product.name] = (product, result)
+    return result
 
 
 @bp.app_template_filter("searchable_fields_keys")
