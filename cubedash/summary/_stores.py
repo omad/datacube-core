@@ -932,22 +932,29 @@ class SummaryStore:
 
     def get_item(self, id_: UUID, full_dataset: bool = True) -> DatasetItem | None:
         """
-        Get a DatasetItem record for the given dataset UUID if it exists.
-        """
-        items = list(
-            self.search_items(
-                dataset_ids=[id_], full_dataset=full_dataset, order=ItemSort.UNSORTED
-            )
-        )
-        if not items:
-            return None
-        if len(items) > 1:
-            raise RuntimeError(
-                "Something is wrong: Multiple dataset results for a single UUID"
-            )
+        Get the DatasetItem record for a dataset UUID, or None if it isn't found.
 
-        [item] = items
-        return item
+        This is a primary key lookup on the spatial table, as it's done for every
+        STAC item request. (It doesn't need the machinery of search_items())
+
+        Not found means: either not (yet) summarised by Explorer, or, when
+        full_dataset is requested, not in the ODC index.
+        """
+        spatial = self.e_index.dataset_spatial_field_exprs()
+        query = self.e_index.spatial_select_query(self._item_columns(spatial)).where(
+            spatial["id"] == id_
+        )
+        rows = self.e_index.run_query(query)
+        if not rows:
+            return None
+        [row] = rows  # `id` is the primary key.
+
+        odc_dataset = None
+        if full_dataset:
+            odc_dataset = self.index.datasets.get(id_)
+            if odc_dataset is None:
+                return None
+        return self._row_to_item(row, odc_dataset)
 
     @staticmethod
     def _item_columns(exprs: Mapping[str, Any]) -> list[Any]:
