@@ -40,7 +40,7 @@ from shapely.geometry import shape
 from sqlalchemy import TIMESTAMP, func
 
 import cubedash
-from cubedash._datacube_patches import apply_patches
+from cubedash._datacube_patches import _MISSING, apply_patches, get_field
 
 apply_patches()
 
@@ -323,7 +323,7 @@ def dataset_label(dataset: Dataset) -> str:
     Get a human-readable label for the dataset
     """
     # Identify by label if they have one
-    if (label := dataset.metadata.fields.get("label")) is not None:
+    if (label := get_field(dataset.metadata, "label")) is not None:
         return label
 
     # Otherwise try to get a file/folder name for the dataset's location.
@@ -387,8 +387,8 @@ def product_license(product: Product) -> str | None:
     Example value: "CC-BY-SA-4.0"
     """
     # Does the metadata type has a 'license' field defined?
-    if "license" in product.metadata.fields:
-        return product.metadata.fields["license"]
+    if (value := get_field(product.metadata, "license", _MISSING)) is not _MISSING:
+        return value
 
     # Otherwise, look in a default location in the document, matching stac collections.
     # (Note that datacube > 1.8.0b6 is required to allow licenses in products).
@@ -479,8 +479,8 @@ def _unchanged_value(a):
 
 
 def dataset_created(dataset: Dataset) -> datetime | None:
-    if "created" in dataset.metadata.fields:
-        return dataset.metadata.created
+    if (value := get_field(dataset.metadata, "created", _MISSING)) is not _MISSING:
+        return value
 
     if value := dataset.metadata.creation_dt:
         try:

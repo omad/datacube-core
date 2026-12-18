@@ -24,6 +24,7 @@ from sqlalchemy import BigInteger, String, case, cast, func, null
 from sqlalchemy.dialects import postgresql as postgres
 from sqlalchemy.types import TIMESTAMP
 
+from cubedash._datacube_patches import _MISSING, get_field
 from cubedash._utils import (
     datetime_expression,
     expects_eo3_metadata_type,
@@ -593,8 +594,11 @@ class SceneRegionInfo(RegionInfo):
 
     @override
     def dataset_region_code(self, dataset: Dataset) -> str | None:
-        path_range = dataset.metadata.fields["sat_path"]
-        row_range = dataset.metadata.fields["sat_row"]
+        md = dataset.metadata
+        path_range = get_field(md, "sat_path", _MISSING)
+        row_range = get_field(md, "sat_row", _MISSING)
+        if path_range is _MISSING or row_range is _MISSING:
+            raise KeyError("sat_path" if path_range is _MISSING else "sat_row")
         if row_range is None and path_range is None:
             return None
 

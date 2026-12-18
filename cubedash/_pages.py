@@ -24,6 +24,7 @@ from sqlalchemy.exc import DataError, OperationalError, ProgrammingError
 from werkzeug.datastructures import MultiDict
 
 import cubedash
+from cubedash._datacube_patches import get_field
 
 from . import _model, _stac
 from . import _utils as utils
@@ -626,7 +627,14 @@ def _get_grouped_products() -> list[tuple[str, list[ProductWithSummary]]]:
     else:
         # Group using the configured key, or fall back to the product name.
         def field_key(t):
-            return t[0].fields.get(group_by_field) or default_group_name
+            product = t[0]
+            return (
+                get_field(
+                    product.metadata_type.dataset_reader(product.metadata_doc),
+                    group_by_field,
+                )
+                or default_group_name
+            )
 
         key = field_key
 
