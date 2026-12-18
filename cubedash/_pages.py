@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import decimal
 import re
+import time
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -588,13 +589,37 @@ def _get_breadcrumbs(url: str, script_root: str) -> list[tuple[HREF, str, SHOULD
     return breadcrumb
 
 
+# In-process memo of _get_grouped_products(): {app: (expiry_monotonic, value)}
+_GROUPED_PRODUCTS_MEMO: dict[int, tuple[float, list]] = {}
+# The product list is already cached (in the app's shared cache) for 120 seconds.
+# This saves every page from re-loading and re-grouping it.
+_GROUPED_PRODUCTS_MEMO_SECONDS = 60
+
+
 def _get_grouped_products() -> list[tuple[str, list[ProductWithSummary]]]:
     """
     We group products using the configured grouping field (default "product_type").
 
     Anything left ungrouped will be placed at the end in groups of
     configurable max size.
+
+    The result is remembered in-process for a short time, unless the app has
+    caching disabled (the default ``NullCache``).
     """
+    if current_app.config.get("CACHE_TYPE") in ("NullCache", "null"):
+        return _compute_grouped_products()
+
+    app_key = id(current_app._get_current_object())  # type: ignore[attr-defined]
+    now = time.monotonic()
+    memo = _GROUPED_PRODUCTS_MEMO.get(app_key)
+    if memo is not None and memo[0] > now:
+        return memo[1]
+    value = _compute_grouped_products()
+    _GROUPED_PRODUCTS_MEMO[app_key] = (now + _GROUPED_PRODUCTS_MEMO_SECONDS, value)
+    return value
+
+
+def _compute_grouped_products() -> list[tuple[str, list[ProductWithSummary]]]:
     product_summaries = _model.get_products()
     # Which field should we use when grouping products in the top menu?
     group_by_field = current_app.config.get(
