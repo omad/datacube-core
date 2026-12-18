@@ -40,6 +40,9 @@ from shapely.geometry import shape
 from sqlalchemy import TIMESTAMP, func
 
 import cubedash
+from cubedash._datacube_patches import apply_patches
+
+apply_patches()
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
